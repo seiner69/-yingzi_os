@@ -1,0 +1,13 @@
+# requirements.txt - 属于 yingzi_os 核心组件
+streamlit>=1.30.0
+langgraph>=0.0.10
+langchain>=0.1.0
+langchain-core
+langchain-community
+langchain-huggingface
+langchain-chroma
+chromadb>=0.4.0
+dashscope>=1.14.0
+notion-client>=2.0.0
+python-dotenv
+httpx
