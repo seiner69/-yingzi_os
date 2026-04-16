@@ -57,6 +57,41 @@ class NotionRepository:
             logger.warning(f"⚠️ 获取 {db_key} 上下文失败: {e}")
             return []
 
+    def fetch_agent_profiles(self) -> List[Dict]:
+        """提取完整人物档案（压力反应、价值诉求、信用评级）用于博弈推演"""
+        try:
+            query = self.notion.databases.query(database_id=self.db_map["AGENT"], page_size=100)
+            profiles = []
+            for page in query.get("results", []):
+                props = page["properties"]
+                name_obj = props.get("姓名/代号", {}).get("title", [])
+                if not name_obj:
+                    continue
+                name = name_obj[0]["plain_text"]
+                profiles.append({
+                    "name": name,
+                    "pressure_response": self._get_prop_text(props.get("压力反应", {})),
+                    "value_seeking": self._get_prop_text(props.get("价值诉求", {})),
+                    "credit_rat": self._get_prop_text(props.get("信用评级", {})),
+                })
+            return profiles
+        except Exception as e:
+            logger.warning(f"⚠️ 获取人物档案失败: {e}")
+            return []
+
+    def _get_prop_text(self, prop: Dict) -> str:
+        """解析 Notion 属性为可读文本"""
+        p_type = prop.get("type", "")
+        if p_type == "title" and prop.get("title"):
+            return prop["title"][0]["plain_text"]
+        if p_type == "rich_text" and prop.get("rich_text"):
+            return prop["rich_text"][0]["plain_text"]
+        if p_type == "select" and prop.get("select"):
+            return prop["select"]["name"]
+        if p_type == "multi_select" and prop.get("multi_select"):
+            return ", ".join([m["name"] for m in prop["multi_select"]])
+        return ""
+
     def get_or_update_entity(self, db_key: str, name_field: str, name_value: str, extra_props: Dict) -> str:
         """③ 核心迭代逻辑：如果存在则更新属性，不存在则新建"""
         query = self.notion.databases.query(
@@ -95,16 +130,30 @@ class NotionRepository:
             logger.error(f"❌ 创建行动失败: {e}")
 
     def update_observation_record(self, page_id: str, analysis: Dict, relations: Dict):
-        """[遗漏补全]：回写分析结果并标记为‘已处理’"""
+        """[遗漏补全]：回写分析结果并标记为’已处理’"""
         try:
+            # 置信度转为可显示的标签
+            confidence = analysis.get("confidence", 0.5)
+            if confidence >= 0.8:
+                conf_label = "高置信"
+            elif confidence >= 0.5:
+                conf_label = "中置信"
+            else:
+                conf_label = "待确认"
+
             props = {
                 "客观事实": NotionProp.rich_text(analysis.get("fact_stripped", "")),
                 "内部信号": NotionProp.multi_select(analysis.get("internal_signals", [])),
                 "关联-主体": NotionProp.relation(relations["agents"]),
                 "关联-情境": NotionProp.relation(relations["situations"]),
                 "关联-模型": NotionProp.relation(relations.get("models", [])),
-                "处理状态": NotionProp.select("已处理")
+                "处理状态": NotionProp.select("已处理"),
             }
+            # 置信等级字段（如果 Notion 数据库无此字段则静默跳过）
+            try:
+                props["置信等级"] = NotionProp.select(conf_label)
+            except Exception:
+                pass
             self.notion.pages.update(page_id=page_id, properties=props)
             logger.info("   ✅ 碎片已归档并标记为[已处理]")
         except Exception as e:

@@ -23,9 +23,22 @@ class BrainNodes:
     def node_recall(self, state: BrainState):
         logger.info(f"🧠 [回忆] 正在加载上下文...")
         sits = self.repo.fetch_active_names("SITUATION", "情境名称")
-        agts = self.repo.fetch_active_names("AGENT", "姓名/代号")
+        # 🔥 替换仅名字列表为完整人物档案（用于博弈推演）
+        agent_profiles = self.repo.fetch_agent_profiles()
         history = self.rag.query_memory(state["raw_text"], k=3)
-        return {"hard_context": {"situations": sits, "agents": agts}, "soft_context": history}
+
+        # 🔗 因果链回溯：加载上一次分析的结论
+        prev_obs_id = self.rag.read_prev_obs_id()
+        prev_analysis = ""
+        if prev_obs_id:
+            prev_analysis = self.rag.get_by_obs_id(prev_obs_id)
+        if prev_analysis:
+            logger.info(f"   🔗 追溯上一条因果链: {prev_obs_id}")
+
+        # soft_context 格式：[历史语义] ||| [因果链结论]
+        chain_block = f"\n💫 上一轮推理结论：{prev_analysis}" if prev_analysis else ""
+        full_soft = f"{history}{chain_block}"
+        return {"hard_context": {"situations": sits, "agents": agent_profiles}, "soft_context": full_soft}
 
     def node_reason(self, state: BrainState):
         logger.info("⚡ [思考] AI 正在执行认知校正...")
@@ -36,6 +49,11 @@ class BrainNodes:
         res = state.get("analysis_result")
         if not res or "fact_stripped" not in res:
             return {"error_msg": "分析结果不完整"}
+        # 新增字段校验（宽容处理，缺失不阻断流程）
+        if "confidence" not in res:
+            res["confidence"] = 0.5
+        if "dynamic_game_analysis" not in res:
+            res["dynamic_game_analysis"] = {"agent_positions": [], "predicted_reactions": [], "option_tree": []}
         return {"error_msg": None}
 
     def node_sync(self, state: BrainState):
@@ -76,9 +94,15 @@ class BrainNodes:
             self.repo.update_observation_record(state["obs_id"], res, rels)
             
             # 5. 🔥 即时同步到向量库 (RAG)
-            flat_text = f"事实: {res['fact_stripped']} | 分析: {res.get('human_readable_analysis')}"
+            confidence = res.get("confidence", 0.5)
+            game = res.get("dynamic_game_analysis", {})
+            game_text = f" | 博弈推演: {game.get('agent_positions', [])} → {game.get('predicted_reactions', [])}"
+            flat_text = f"事实: {res['fact_stripped']} | 置信度: {confidence} | 分析: {res.get('human_readable_analysis')}{game_text}"
             self.rag.add_memory(flat_text, {"obs_id": state["obs_id"], "type": "observation"})
-            
+
+            # 6. 🔗 更新因果链锚点
+            self.rag.write_prev_obs_id(state["obs_id"])
+
             logger.info("✅ 同步圆满完成")
         except Exception as e:
             logger.error(f"❌ 同步失败: {e}")

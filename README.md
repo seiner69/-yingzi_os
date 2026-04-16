@@ -54,15 +54,17 @@ streamlit run app.py
 
 ## 🔄 核心流程
 
-### 全量记忆重构 (Full Scan)
-
-当在 Notion 中手动修改数据或完成迁移后，执行全量扫描：
+### 全量/增量记忆重构 (Reindex)
 
 ```bash
+# 默认增量模式（跳过已同步记录，速度快）
 python reindex_all.py
+
+# 强制全量重建
+python reindex_all.py --full
 ```
 
-将 Notion 五个数据库（AGENT, SITUATION, MODEL, ACTION, OBSERVATION）转化为语义向量，存入本地 **Chroma** 数据库。
+将 Notion 五个数据库（AGENT, SITUATION, MODEL, ACTION, OBSERVATION）转化为语义向量，存入本地 **Chroma** 数据库。增量模式会自动跳过已有记录。
 
 ### 日常认知循环 (Daily Sync)
 
@@ -70,14 +72,16 @@ python reindex_all.py
 
 1. 点击侧边栏 **`启动认知循环 (Sync)`**
 2. 系统自动执行：
-   - **Recall** - 唤醒旧记忆，加载情境/人物上下文
-   - **Reason** - AI 执行 INTJ 架构师逻辑校正
+   - **Recall** - 唤醒旧记忆，加载情境/人物档案 + 因果链上一轮结论
+   - **Reason** - AI 执行 INTJ 架构师逻辑校正（含博弈推演 + 置信度评估）
    - **Validate** - 校验 JSON 输出完整性
-   - **Sync** - 迭代更新 Notion 实体并同步至 RAG
+   - **Sync** - 迭代更新 Notion 实体并同步至 RAG，更新因果链锚点
 
 ### 深度策略咨询 (Consultation)
 
 在主界面对话框输入问题，系统基于 RAG 私有记忆以”影子军师”人设进行分析。
+
+> **注意**：系统会检测认知疲劳状态（高频查询 >5次/2分钟），自动切换节能模式，精简输出。
 
 ---
 
@@ -111,6 +115,7 @@ python reindex_all.py
 | `AttributeError: ... query` | `pip install notion-client --upgrade` |
 | `Extra data: line ...` | 检查 `kernel.py` 的正则清洗逻辑 |
 | `Connection Timeout` | 确保设置 `HF_ENDPOINT=https://hf-mirror.com` |
+| SSL 验证错误 | `.env` 中设置 `NOTION_SSL_VERIFY=0`（仅在企业网络下使用）|
 
 ---
 

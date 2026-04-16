@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 from typing import Dict, List, Any
 from core import BrainConfig, NotionRepository, RagEngine
@@ -14,7 +15,8 @@ logger = logging.getLogger(__name__)
 class NotionFullScanner:
     def __init__(self):
         self.config = BrainConfig() #
-        self.http_client = httpx.Client(http2=False, timeout=60.0, verify=False)
+        verify_ssl = os.getenv("NOTION_SSL_VERIFY", "1") != "0"
+        self.http_client = httpx.Client(http2=False, timeout=60.0, verify=verify_ssl)
         self.repo = NotionRepository(self.config.NOTION_TOKEN, self.config.DB_MAP, self.http_client) #
         self.rag = RagEngine() #
 
@@ -66,20 +68,32 @@ class NotionFullScanner:
 
         return " | ".join([n for n in narrative if ":" in n])
 
-    def sync_all(self):
-        """执行全量同步循环"""
-        logger.info("🚀 启动 Yingzi OS 全量语义建图...")
+    def sync_all(self, incremental: bool = True):
+        """执行同步循环
+
+        Args:
+            incremental: True=增量（跳过已同步记录），False=全量重建
+        """
+        logger.info(f"🚀 启动 Yingzi OS {'增量' if incremental else '全量'}语义建图...")
         start_time = time.time()
-        
+
+        # 增量模式：加载已有 notion_id 集合
+        existing_ids: set = set()
+        if incremental:
+            existing_ids = self.rag.get_all_notion_ids()
+            logger.info(f"   📦 已存在 {len(existing_ids)} 条记录，将跳过重复项")
+
         total_count = 0
+        skipped_count = 0
         for db_key, db_id in self.config.DB_MAP.items():
             logger.info(f"📂 正在扫描数据库: {db_key} ({db_id})...")
-            
+
             try:
                 # 处理分页抓取 (Notion 默认一页 100 条)
                 has_more = True
                 next_cursor = None
                 db_item_count = 0
+                db_skip_count = 0
 
                 while has_more:
                     response = self.repo.notion.databases.query(
@@ -87,13 +101,19 @@ class NotionFullScanner:
                         start_cursor=next_cursor
                     )
                     pages = response.get("results", [])
-                    
+
                     for page in pages:
+                        notion_id = page["id"]
+                        # 增量跳过：已存在于向量库则跳过
+                        if incremental and notion_id in existing_ids:
+                            db_skip_count += 1
+                            continue
+
                         # 转化为叙述性文本
                         content = self.narrativize_page(db_key, page["properties"])
                         # 写入向量库
                         self.rag.add_memory(content, {
-                            "notion_id": page["id"], 
+                            "notion_id": notion_id,
                             "db_key": db_key,
                             "timestamp": page["created_time"]
                         })
@@ -103,14 +123,22 @@ class NotionFullScanner:
                     has_more = response.get("has_more")
                     next_cursor = response.get("next_cursor")
 
-                logger.info(f"✅ {db_key} 同步完成，录入 {db_item_count} 条语义碎片。")
-                
+                logger.info(f"✅ {db_key} 同步完成，录入 {db_item_count} 条" +
+                            (f"，跳过 {db_skip_count} 条重复" if db_skip_count else ""))
+                skipped_count += db_skip_count
+
             except Exception as e:
                 logger.error(f"❌ {db_key} 同步失败: {e}")
 
         duration = time.time() - start_time
-        logger.info(f"✨ 全量扫描结束。总计录入: {total_count} 条，耗时: {duration:.2f}s。")
+        mode_str = "增量" if incremental else "全量"
+        logger.info(f"✨ {mode_str}扫描结束。录入: {total_count} 条，跳过: {skipped_count} 条，耗时: {duration:.2f}s。")
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Yingzi OS 全量/增量语义建图")
+    parser.add_argument("--full", action="store_true", help="强制全量重建（跳过增量去重）")
+    args = parser.parse_args()
+
     scanner = NotionFullScanner()
-    scanner.sync_all()
+    scanner.sync_all(incremental=not args.full)

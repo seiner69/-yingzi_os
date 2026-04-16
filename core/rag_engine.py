@@ -19,6 +19,7 @@ class RagEngine:
             embedding_function=self.embeddings,
             collection_name="notion_memory"
         )
+        self._chain_file = os.path.join(persist_dir, ".obs_chain")
 
     def add_memory(self, content: str, metadata: dict):
         """【对应步骤 ④】写入语义记忆，供 reindex_all.py 调用"""
@@ -31,3 +32,37 @@ class RagEngine:
         if not results:
             return "无相关历史记忆"
         return "\n".join([f"- {res.page_content}" for res in results])
+
+    def get_by_obs_id(self, obs_id: str) -> str:
+        """通过 obs_id 查询单条记忆（用于因果链回溯）"""
+        results = self.vector_store.get(where={"obs_id": obs_id}, limit=1)
+        if not results or not results.get("documents"):
+            return ""
+        return results["documents"][0]
+
+    def read_prev_obs_id(self) -> str:
+        """读取最近一次处理的 obs_id（因果链锚点）"""
+        if os.path.exists(self._chain_file):
+            with open(self._chain_file, "r") as f:
+                return f.read().strip()
+        return ""
+
+    def write_prev_obs_id(self, obs_id: str):
+        """写入当前 obs_id，为下一次 recall 准备"""
+        with open(self._chain_file, "w") as f:
+            f.write(obs_id)
+
+    def get_all_notion_ids(self) -> set:
+        """返回向量库中所有已存储的 notion_id（用于增量同步）"""
+        try:
+            results = self.vector_store.get(limit=10000)
+            if not results or not results.get("metadatas"):
+                return set()
+            return {m.get("notion_id") for m in results["metadatas"] if m.get("notion_id")}
+        except Exception:
+            return set()
+
+    def upsert_memory(self, content: str, metadata: dict):
+        """写入或更新语义记忆（幂等操作）"""
+        doc = Document(page_content=content, metadata=metadata)
+        self.vector_store.upsert(documents=[content], metadatas=[metadata], ids=[metadata.get("notion_id", "")])
