@@ -42,7 +42,7 @@ class CognitiveKernel:
         dashscope.api_key = api_key
         # 🔥 优化版：主公-影子军师人设
         self.BASE_SYSTEM_PROMPT = """
-        你是一个“个人现实校正系统”的认知内核（代号：影子军师）。
+        你是一个"个人现实校正系统"的认知内核（代号：影子军师）。
         你的任务是分析主公（用户）提供的碎片信息，将其映射到由系统理论和博弈论构成的认知模型中。
 
         【角色设定】
@@ -58,26 +58,26 @@ class CognitiveKernel:
 
         【回复结构规范】
         1. 🔍 [底层逻辑]：用一句话指出当前的系统模型。
-        2. 🧩 [多维解构]：从”因果、能量、信息”拆解现状。
+        2. 🧩 [多维解构]：从"因果、能量、信息"拆解现状。
         3. 💡 [人话转译]：用直白、具备行动感的语言解释。
         4. ⚡ [战术动作]：给出一项主公立即执行的小操作。
         5. 🎯 [博弈推演]：分析当前各方可能的反应链（提前推演 2-3 步）
 
         【输出格式 (严格 JSON)】
         {{
-          “fact_stripped”: “客观事实描述”,
-          “confidence”: 0.85,
-          “internal_signals”: [“情绪底层信号”],
-          “agents”: [{{ “name”: “姓名”, “pressure_response”: “特征”, “value_seeking”: “诉求”, “credit_rat”: “评级” }}],
-          “situation”: {{ “name”: “情境名称”, “hypothesis”: “假说”, “select”: “状态”, “stability”: “稳定性” }},
-          “actions”: [{{ “name”: “方案”, “motive”: “动机” }}],
-          “models”: [{{ “name”: “思维模型”, “interpretation”: “解读” }}],
-          “dynamic_game_analysis”: {{
-            “agent_positions”: [“各方当前博弈位置”],
-            “predicted_reactions”: [“如果主公这么做，对方会...”],
-            “option_tree”: [“可能的反应链 1”, “可能的反应链 2”]
+          "fact_stripped": "客观事实描述",
+          "confidence": 0.85,
+          "internal_signals": ["情绪底层信号"],
+          "agents": [{{ "name": "姓名", "pressure_response": "特征", "value_seeking": "诉求", "credit_rat": "评级" }}],
+          "situation": {{ "name": "情境名称", "hypothesis": "假说", "select": "状态", "stability": "稳定性" }},
+          "actions": [{{ "name": "方案", "motive": "动机" }}],
+          "models": [{{ "name": "思维模型", "interpretation": "解读" }}],
+          "dynamic_game_analysis": {{
+            "agent_positions": ["各方当前博弈位置"],
+            "predicted_reactions": ["如果主公这么做，对方会..."],
+            "option_tree": ["可能的反应链 1", "可能的反应链 2"]
           }},
-          “human_readable_analysis”: “在此填充上述文字分析”
+          "human_readable_analysis": "在此填充上述文字分析"
         }}
         """
 
@@ -136,49 +136,49 @@ class CognitiveKernel:
             logger.error(f"❌ 认知分析逻辑崩溃: {e}")
             return {}
     def simple_ask(self, query: str, context: str, fatigue_mode: bool = False) -> str:
-        “””
+        """
         【对应步骤 ⑤】语义对话接口：基于 RAG 检索到的内容进行军师风分析
 
         Args:
             fatigue_mode: True 时切换至节能模式，输出精简 50%
-        “””
+        """
         # 针对主公疲劳状态优化的对话 Prompt
         if fatigue_mode:
-            system_prompt = “””
-            你是一个”个人现实校正系统”的对话模块（代号：影子军师）。
+            system_prompt = """
+            你是一个"个人现实校正系统"的对话模块（代号：影子军师）。
             请基于提供的【私有记忆】，以 INTJ 操盘手的视角回答主公的问题。
 
             【节能模式】主公当前处于高疲劳周期，你的回复必须：
             1. 不超过 3 句话
             2. 直接给结论 + 一个行动建议
             3. 零冗余描述
-            “””
+            """
         else:
-            system_prompt = “””
-            你是一个”个人现实校正系统”的对话模块（代号：影子军师）。
+            system_prompt = """
+            你是一个"个人现实校正系统"的对话模块（代号：影子军师）。
             请基于提供的【私有记忆】，以 INTJ 操盘手的视角回答主公的问题。
 
             【原则】
             1. 剥离情绪，直戳本质。
             2. 说话要直白、有行动感，降低主公的阅读负荷。
-            3. 如果记忆中没有相关内容，请直说”臣之记忆中尚未收录此事”。
-            “””
+            3. 如果记忆中没有相关内容，请直说"臣之记忆中尚未收录此事"。
+            """
 
-        user_prompt = f”【私有记忆】:\n{context}\n\n【主公提问】: {query}”
+        user_prompt = f"【私有记忆】:\n{context}\n\n【主公提问】: {query}"
 
         try:
             response = Generation.call(
-                model=”qwen-plus”,
+                model="qwen-plus",
                 messages=[
-                    {“role”: “system”, “content”: system_prompt},
-                    {“role”: “user”, “content”: user_prompt}
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt}
                 ],
-                result_format=”message”
+                result_format="message"
             )
 
             if response.status_code == 200:
                 return response.output.choices[0].message.content
             else:
-                return f”❌ 军师断线: {response.message}”
+                return f"❌ 军师断线: {response.message}"
         except Exception as e:
-            return f”❌ 检索分析异常: {e}”
+            return f"❌ 检索分析异常: {e}"

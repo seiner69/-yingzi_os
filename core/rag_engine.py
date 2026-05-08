@@ -7,10 +7,14 @@ from langchain_chroma import Chroma
 from langchain_core.documents import Document
 
 class RagEngine:
-    def __init__(self, persist_dir: str = "./chroma_db_yingzi"):
-        # 初始化嵌入模型
+    def __init__(self, persist_dir: str = None):
+        if persist_dir is None:
+            # 默认为项目根目录下的 chroma_db_yingzi
+            persist_dir = os.path.join(os.path.dirname(__file__), "..", "chroma_db_yingzi")
+        import sys; sys.stdout.reconfigure(encoding="utf-8")
+        # 初始化嵌入模型（已缓存 shibing624/text2vec-base-chinese）
         self.embeddings = HuggingFaceEmbeddings(
-            model_name="IEITYuan/Yuan-embedding-1.0",
+            model_name="shibing624/text2vec-base-chinese",
             model_kwargs={'device': 'cpu'}
         )
         # 初始化向量数据库

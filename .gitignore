@@ -25,7 +25,13 @@ Thumbs.db
 
 # Chroma / Vector DB
 chroma/
+chroma_db_yingzi/
 *.db
+
+# Node / frontend
+web/node_modules/
+web/dist/
 
 # Misc
 *.log
+debug_obs.json
