@@ -2,7 +2,7 @@
  * 记忆检索 — Yingzi 独立视觉：层级、主色气泡、玻璃质感主面板
  */
 import { useState, useRef, useEffect } from 'react';
-import { Loader2, Send, Trash2, Sparkles } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Copy, Loader2, Send, Sparkles, Trash2 } from 'lucide-react';
 import { useSessionStore } from '../store/session';
 import { queryMemory } from '../api/backend';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,7 @@ interface Message {
   role: 'user' | 'assistant';
   content: string;
   timestamp: number;
+  context?: string;
 }
 
 function formatTime(ts: number) {
@@ -38,18 +39,88 @@ function HumanBubble({ text, time }: { text: string; time: number }) {
   );
 }
 
-function AssistantBubble({ text, time }: { text: string; time: number }) {
+function AssistantBubble({ text, time, context }: { text: string; time: number; context?: string }) {
+  const [showContext, setShowContext] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [contextCopied, setContextCopied] = useState(false);
+  const contextLines = (context || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const copyAnswer = async () => {
+    try {
+      await navigator.clipboard.writeText(text.replace(/\\n/g, '\n'));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1400);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const copyContext = async () => {
+    if (!contextLines.length) return;
+    try {
+      await navigator.clipboard.writeText(contextLines.map((line) => line.replace(/^- /, '')).join('\n'));
+      setContextCopied(true);
+      window.setTimeout(() => setContextCopied(false), 1400);
+    } catch {
+      setContextCopied(false);
+    }
+  };
+
   return (
     <div className="flex flex-col items-start gap-1.5 py-3">
       <div className="flex items-center gap-2 pl-1">
         <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden />
         <span className="text-[11px] font-medium text-primary">影子军师</span>
         <span className="text-[11px] tabular-nums text-muted-foreground">{formatTime(time)}</span>
+        <button
+          type="button"
+          className="ml-1 inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          onClick={copyAnswer}
+          aria-label="复制回答"
+        >
+          {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+          {copied ? '已复制' : '复制'}
+        </button>
       </div>
       <div className="max-w-[min(100%,34rem)] rounded-2xl rounded-bl-md border border-border/80 bg-card/95 px-4 py-3 text-[15px] leading-relaxed text-card-foreground shadow-sm ring-1 ring-black/[0.03] dark:ring-white/[0.06]">
         <div className="border-l-[3px] border-primary/50 pl-3 -ml-0.5">
           <Markdown>{text.replace(/\\n/g, '\n')}</Markdown>
         </div>
+        {contextLines.length > 0 && (
+          <div className="mt-3 border-t border-border/70 pt-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-lg px-1 text-xs font-medium text-primary transition-colors hover:text-primary/80"
+                onClick={() => setShowContext((value) => !value)}
+              >
+                {showContext ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                检索依据 · {contextLines.length} 条
+              </button>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                onClick={copyContext}
+              >
+                {contextCopied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                {contextCopied ? '已复制依据' : '复制依据'}
+              </button>
+            </div>
+            {showContext && (
+              <div className="mt-2 space-y-2 rounded-xl border border-border/70 bg-muted/35 p-3">
+                {contextLines.map((line, index) => (
+                  <div key={`${line}-${index}`} className="text-xs leading-relaxed text-muted-foreground">
+                    <span className="mr-2 font-mono text-[10px] text-primary">#{index + 1}</span>
+                    {line.replace(/^- /, '')}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -88,7 +159,7 @@ export default function Chat() {
 
     try {
       const data = await queryMemory({ query, k: 4, fatigue_mode: fatigueMode });
-      addMessage({ role: 'assistant', content: data.response, timestamp: Date.now() });
+      addMessage({ role: 'assistant', content: data.response, context: data.context, timestamp: Date.now() });
     } catch (err) {
       addMessage({
         role: 'assistant',
@@ -166,7 +237,7 @@ export default function Chat() {
                   msg.role === 'user' ? (
                     <HumanBubble key={i} text={msg.content} time={msg.timestamp} />
                   ) : (
-                    <AssistantBubble key={i} text={msg.content} time={msg.timestamp} />
+                    <AssistantBubble key={i} text={msg.content} context={msg.context} time={msg.timestamp} />
                   )
                 )}
 

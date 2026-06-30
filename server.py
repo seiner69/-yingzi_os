@@ -88,6 +88,36 @@ async def health():
     return {"status": "ok", "rag_ready": rag is not None}
 
 
+@app.get("/api/system/status")
+async def system_status():
+    """
+    Lightweight runtime diagnostics for the frontend shell.
+    Avoids Notion calls so it can be polled safely.
+    """
+    if rag is None:
+        return {
+            "status": "starting",
+            "rag_ready": False,
+            "memory_count": None,
+            "has_chain_anchor": False,
+        }
+
+    memory_count = None
+    has_chain_anchor = False
+    try:
+        memory_count = rag.count_memories()
+        has_chain_anchor = bool(rag.read_prev_obs_id())
+    except Exception as e:
+        logger.warning(f"⚠️ /api/system/status partial failure: {e}")
+
+    return {
+        "status": "ok",
+        "rag_ready": True,
+        "memory_count": memory_count,
+        "has_chain_anchor": has_chain_anchor,
+    }
+
+
 @app.post("/api/query")
 async def query_memory(req: QueryRequest):
     """
@@ -130,6 +160,47 @@ async def list_unprocessed():
         return results
     except Exception as e:
         logger.error(f"❌ /api/observations/unprocessed error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/analyze-preview")
+async def analyze_preview(req: SyncRequest):
+    """
+    Run the cognitive analysis pipeline without writing back to Notion or Chroma.
+    This is the safe preview half of a future preview → commit flow.
+    """
+    if repo is None or rag is None or kernel is None:
+        raise HTTPException(status_code=503, detail="System not ready")
+    try:
+        from graph.brain_flow import BrainNodes
+
+        nodes = BrainNodes(repo, rag, kernel)
+        state = {
+            "obs_id": req.obs_id,
+            "raw_text": req.raw_text,
+            "retry_count": 0,
+            "error_msg": None,
+            "analysis_result": None,
+            "hard_context": {},
+            "soft_context": "",
+        }
+
+        state.update(nodes.node_recall(state))
+        while state["retry_count"] < 3:
+            state.update(nodes.node_reason(state))
+            state.update(nodes.node_validate(state))
+            if not state.get("error_msg"):
+                break
+
+        return {
+            "obs_id": req.obs_id,
+            "result": state.get("analysis_result") or {},
+            "status": "success" if not state.get("error_msg") else "needs_review",
+            "error_msg": state.get("error_msg"),
+            "retry_count": state.get("retry_count", 0),
+        }
+    except Exception as e:
+        logger.error(f"[分析预览] 失败 obs_id={req.obs_id}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 

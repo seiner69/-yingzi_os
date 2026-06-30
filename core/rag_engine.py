@@ -66,6 +66,14 @@ class RagEngine:
         except Exception:
             return set()
 
+    def count_memories(self) -> int:
+        """返回向量库中的记忆条数，用于运行态诊断"""
+        try:
+            results = self.vector_store.get(limit=10000)
+            return len(results.get("ids", [])) if results else 0
+        except Exception:
+            return 0
+
     def upsert_memory(self, content: str, metadata: dict):
         """写入或更新语义记忆（幂等操作）"""
         doc = Document(page_content=content, metadata=metadata)
